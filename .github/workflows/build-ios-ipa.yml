@@ -50,7 +50,8 @@ jobs:
           for f in ios/Pods/fmt/include/fmt/*.h; do
             if grep -q "FMT_USE_CONSTEVAL" "$f" 2>/dev/null; then
               chmod u+w "$f"
-              python3 -c 'import sys; p=sys.argv[1]; s=open(p).read().replace("#define FMT_USE_CONSTEVAL 1", "#define FMT_USE_CONSTEVAL 0"); open(p,"w").write(s)' "$f"
+              python3 -c 'import re, sys; p=sys.argv[1]; s=open(p).read(); s2=re.sub(r"#\s*define\s+FMT_USE_CONSTEVAL\s+1\b", "#  define FMT_USE_CONSTEVAL 0", s); open(p,"w").write(s2); print(p, "patched:", s != s2)' "$f"
+              grep -n "FMT_USE_CONSTEVAL" "$f" || true
             fi
           done
 
