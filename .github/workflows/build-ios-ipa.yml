@@ -37,6 +37,23 @@ jobs:
           cd ios
           pod install
 
+      - name: Configure Xcode compatibility for React Native 0.76
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          XCODE_16=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$XCODE_16" ]; then
+            echo "Selecting $XCODE_16"
+            sudo xcode-select -s "$XCODE_16/Contents/Developer"
+          fi
+          xcodebuild -version
+          for f in ios/Pods/fmt/include/fmt/*.h; do
+            if grep -q "FMT_USE_CONSTEVAL" "$f" 2>/dev/null; then
+              chmod u+w "$f"
+              python3 -c 'import sys; p=sys.argv[1]; s=open(p).read().replace("#define FMT_USE_CONSTEVAL 1", "#define FMT_USE_CONSTEVAL 0"); open(p,"w").write(s)' "$f"
+            fi
+          done
+
       - name: Build unsigned .xcarchive with xcodebuild
         run: |
           set -euo pipefail
