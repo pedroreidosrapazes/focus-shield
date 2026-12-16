@@ -1,0 +1,75 @@
+name: Build FocusShield iOS (.ipa)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-ios-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install project dependencies
+        run: npm ci
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Expo prebuild (iOS)
+        env:
+          CI: '1'
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Install CocoaPods dependencies
+        run: |
+          cd ios
+          pod install
+
+      - name: Build unsigned .xcarchive with xcodebuild
+        run: |
+          set -euo pipefail
+          cd ios
+          xcodebuild \
+            -workspace FocusShield.xcworkspace \
+            -scheme FocusShield \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath build/FocusShield.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+
+      - name: Package FocusShield.ipa
+        run: |
+          set -euo pipefail
+          APP_PATH="ios/build/FocusShield.xcarchive/Products/Applications/FocusShield.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Erro: FocusShield.app não encontrado em $APP_PATH"
+            exit 1
+          fi
+          mkdir -p dist/Payload
+          cp -R "$APP_PATH" dist/Payload/
+          cd dist
+          zip -qry FocusShield.ipa Payload
+          ls -lh FocusShield.ipa
+
+      - name: Upload FocusShield.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FocusShield.ipa
+          path: dist/FocusShield.ipa
+          if-no-files-found: error

@@ -1,0 +1,165 @@
+================================================================================
+PROJETO: FOCUS SHIELD iOS (CONTROLE DE USO DO INSTAGRAM NATIVO)
+AMBIENTE DE DESENVOLVIMENTO: Linux Mint / Windows 10 (Sem macOS local)
+STACK PRINCIPAL: React Native + Expo (TypeScript) + GitHub Actions (.ipa)
+INTEGRAÇÃO DE SISTEMA: Automação Nativa iOS (App Atalhos + Modo de Foco)
+================================================================================
+
+INSTRUÇÕES GERAIS PARA O ANTIGRAVITY (LEIA ANTES DE EXECUTAR):
+1. DESENVOLVIMENTO ESTRITAMENTE EM ETAPAS: Não gere todo o código de uma vez. 
+   Execute UMA ETAPA por vez, aguarde minha validação e confirmação antes de 
+   avançar para a próxima etapa.
+2. FOCO NO APLICATIVO NATIVO DO INSTAGRAM: Não incluir suporte a navegador web, 
+   Safari ou URL Schemes customizados. O controle de acesso é 100% baseado no 
+   aplicativo oficial do Instagram no iOS combinado com Modos de Foco e Atalhos.
+3. COMPATIBILIDADE DE COMPILAÇÃO: O projeto deve ser compatível com conta Apple 
+   gratuita (sem entitlements privados como FamilyControls) e compilável em 
+   nuvem via GitHub Actions (runner macOS) para gerar o arquivo .ipa.
+4. PERSISTÊNCIA OFFLINE: Todos os dados (tarefas, logs de impulsos, tempo usado 
+   e configurações) devem ser salvos localmente no dispositivo usando 
+   AsyncStorage ou Expo SQLite, sem necessidade de backend externo.
+
+================================================================================
+1. VISÃO GERAL DA ARQUITETURA ESCOLHIDA (CENÁRIO HÍBRIDO NATIVO)
+================================================================================
+O sistema opera em 2 camadas sincronizadas para eliminar o uso impulsivo e o 
+loop infinito de Reels no app nativo do Instagram:
+
+- CAMADA 1 (APLICATIVO DE PRODUTIVIDADE - REACT NATIVE / EXPO):
+  Atua como central de foco, barreira de fricção consciente e cronômetro de 
+  janelas de uso. Sempre que o usuário quiser acessar o Instagram, ele precisa 
+  passar pelo Focus Shield, aguardar uma contagem regressiva de fricção (15s a 
+  30s), declarar o motivo do acesso (ex.: "Responder DMs", "Postar conteúdo") e 
+  iniciar uma janela de tempo fechada (ex.: 5, 10 ou 15 minutos).
+
+- CAMADA 2 (GUARDIÃO DO SISTEMA - AUTOMAÇÕES NATIVAS DO iOS):
+  Utiliza um Modo de Foco dedicado chamado "Acesso Liberado" e 2 automações no 
+  app nativo "Atalhos" (Shortcuts) do iPhone:
+  * Regra A (Bloqueio de Impulso): Quando o app nativo do Instagram for aberto 
+    e o Foco "Acesso Liberado" NÃO estiver ativo, o iOS abre imediatamente o 
+    Focus Shield, fechando o Instagram na hora.
+  * Regra B (Expulsão por Tempo Esgotado): Quando o Foco "Acesso Liberado" for 
+    desativado (ao final da janela de tempo), o iOS abre imediatamente o Focus 
+    Shield, expulsando o usuário de dentro do Instagram mesmo que esteja vendo 
+    Reels.
+
+================================================================================
+2. ESTRUTURA DE DIRETÓRIOS DO PROJETO
+================================================================================
+focus-shield/
+├── .github/
+│   └── workflows/
+│       └── build-ios.yml            # Pipeline gratuito em macOS para gerar .ipa
+├── assets/
+│   ├── icon.png                     # Ícone do app (1024x1024)
+│   └── splash.png                   # Tela de carregamento
+├── src/
+│   ├── types/
+│   │   └── index.ts                 # Tipagens (Sessões, Tarefas, Logs de Impulso)
+│   ├── storage/
+│   │   └── localStore.ts            # Camada de persistência local (AsyncStorage)
+│   ├── services/
+│   │   └── notifications.ts         # Agendamento de alertas locais (Expo Notifications)
+│   ├── components/
+│   │   ├── FrictionModal.tsx        # Barreira de 15s + seleção de motivo de uso
+│   │   ├── ActiveWindowCard.tsx     # Cronômetro ativo da janela liberada
+│   │   ├── PomodoroTimer.tsx        # Timer de foco profundo para tarefas
+│   │   └── StatsOverview.tsx        # Resumo diário (tempo usado vs impulsos)
+│   ├── screens/
+│   │   ├── HomeScreen.tsx           # Painel principal (Foco + Botão de Liberação)
+│   │   ├── HistoryScreen.tsx        # Histórico de acessos, motivos e métricas
+│   │   └── SetupGuideScreen.tsx     # Tutorial passo a passo para configurar Atalhos
+│   └── App.tsx                      # Navegação principal e estado global
+├── app.json                         # Configurações do Expo (Bundle ID, permissões)
+├── package.json                     # Dependências do projeto
+└── tsconfig.json                    # Configuração TypeScript
+
+================================================================================
+3. CRONOGRAMA DE EXECUÇÃO EM ETAPAS (SEGUIR RIGOROSAMENTE)
+================================================================================
+
+--------------------------------------------------------------------------------
+ETAPA 1: INICIALIZAÇÃO E ESTRUTURA BASE DO PROJETO
+--------------------------------------------------------------------------------
+Objetivo: Criar o esqueleto do projeto Expo com TypeScript, navegação e tipos.
+Tarefas desta etapa:
+1. Gerar `package.json`, `tsconfig.json` e `app.json` configurados para iOS.
+2. Definir `src/types/index.ts` contendo:
+   - `AccessReason`: 'messages' | 'posting' | 'work_research' | 'controlled_leisure'
+   - `AccessSession`: id, reason, durationMinutes, startedAt, endedAt, completed
+   - `FocusTask`: id, title, completed, createdAt
+   - `DailyMetrics`: date, totalMinutesUsed, sessionsCount, blockedImpulsesCount
+3. Criar a estrutura de pastas vazia e um `App.tsx` mínimo funcional com 
+   navegação por abas (Início, Histórico, Configuração iOS).
+>> PARAR AQUI E AGUARDAR MINHA CONFIRMAÇÃO PARA IR PARA A ETAPA 2.
+
+--------------------------------------------------------------------------------
+ETAPA 2: CAMADA DE DADOS E NOTIFICAÇÕES LOCAIS
+--------------------------------------------------------------------------------
+Objetivo: Implementar o armazenamento offline e o motor de notificações do iOS.
+Tarefas desta etapa:
+1. Implementar `src/storage/localStore.ts` usando `@react-native-async-storage/async-storage` 
+   com funções para:
+   - Salvar e listar tarefas do dia (`FocusTask`).
+   - Registrar novas sessões de uso (`AccessSession`).
+   - Incrementar o contador manual/automático de impulsos bloqueados.
+   - Calcular métricas consolidadas do dia atual e dos últimos 7 dias.
+2. Implementar `src/services/notifications.ts` usando `expo-notifications`:
+   - Solicitar permissão de notificações no iOS.
+   - Agendar notificação de aviso 1 minuto antes do fim da janela de uso.
+   - Agendar notificação crítica ao zerar o tempo da janela ("Tempo esgotado").
+   - Cancelar notificações agendadas caso o usuário encerre a sessão antes.
+>> PARAR AQUI E AGUARDAR MINHA CONFIRMAÇÃO PARA IR PARA A ETAPA 3.
+
+--------------------------------------------------------------------------------
+ETAPA 3: BARREIRA DE FRICÇÃO E CRONÔMETRO DE JANELA (CORE DO APP)
+--------------------------------------------------------------------------------
+Objetivo: Construir a mecânica principal que impede o acesso impulsivo e controla 
+o tempo de uso intencional.
+Tarefas desta etapa:
+1. Criar `src/components/FrictionModal.tsx`:
+   - Exibe uma contagem regressiva obrigatória de 15 segundos (com frase de foco 
+     e a tarefa prioritária do usuário em destaque).
+   - O botão de confirmar só habilita após os 15 segundos zerarem.
+   - Exige que o usuário selecione o motivo do acesso (`AccessReason`) e a 
+     duração desejada (5, 10 ou 15 minutos).
+2. Criar `src/components/ActiveWindowCard.tsx`:
+   - Exibe o cronômetro regressivo em tempo real da janela liberada.
+   - Mostra instruções claras para ativar o Foco "Acesso Liberado" (ou botão 
+     integrado ao atalho do iOS) e abrir o Instagram.
+   - Permite encerrar a janela antecipadamente e salva o tempo real utilizado.
+>> PARAR AQUI E AGUARDAR MINHA CONFIRMAÇÃO PARA IR PARA A ETAPA 4.
+
+--------------------------------------------------------------------------------
+ETAPA 4: TELAS PRINCIPAIS, POMODORO E GUIA DE AUTOMAÇÃO iOS
+--------------------------------------------------------------------------------
+Objetivo: Finalizar as interfaces de produtividade, métricas e o guia integrado 
+de configuração do iPhone.
+Tarefas desta etapa:
+1. Criar `src/components/PomodoroTimer.tsx` (ciclos de 25 min foco / 5 min pausa) 
+   integrado à lista rápida de tarefas na `HomeScreen.tsx`.
+2. Criar `src/components/StatsOverview.tsx` e `src/screens/HistoryScreen.tsx` 
+   mostrando tempo total gasto no Instagram por dia, distribuição por motivos 
+   e impulsos evitados.
+3. Criar `src/screens/SetupGuideScreen.tsx` com um checklist interativo dentro 
+   do próprio app ensinando a configurar no iPhone 13:
+   - Passo 1: Criar o Modo de Foco "Acesso Liberado" em Ajustes > Foco.
+   - Passo 2: Criar a Automação 1 no app Atalhos (Quando Instagram abrir -> Se 
+     Foco não for "Acesso Liberado" -> Abrir Focus Shield).
+   - Passo 3: Criar a Automação 2 no app Atalhos (Quando Foco "Acesso Liberado" 
+     desativar -> Abrir Focus Shield).
+>> PARAR AQUI E AGUARDAR MINHA CONFIRMAÇÃO PARA IR PARA A ETAPA 5.
+
+--------------------------------------------------------------------------------
+ETAPA 5: PIPELINE DE COMPILAÇÃO iOS NA NUVEM (.IPA SEM MAC)
+--------------------------------------------------------------------------------
+Objetivo: Gerar o arquivo de automação para compilar o aplicativo em `.ipa` 
+gratuitamente pelo GitHub Actions para instalação via Sideloadly/AltStore no Windows.
+Tarefas desta etapa:
+1. Criar `.github/workflows/build-ios.yml` configurado para rodar em `macos-latest`.
+2. Configurar o workflow para executar `npx expo prebuild --platform ios` e 
+   compilar o projeto via `xcodebuild` com `CODE_SIGNING_ALLOWED=NO` (unsigned .ipa), 
+   exportando o artefato `.ipa` pronto para download na aba Actions do GitHub.
+3. Fornecer um `README.md` curto com os comandos exatos para testar no Linux Mint 
+   e instalar o `.ipa` no iPhone 13 pelo Windows 10.
+>> FIM DO PROJETO.
