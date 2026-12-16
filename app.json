@@ -20,6 +20,8 @@
       }
     },
     "plugins": [
+      "expo-asset",
+      "expo-font",
       "./plugins/withFreeAppleAccount"
     ]
   }
